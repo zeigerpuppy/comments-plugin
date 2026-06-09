@@ -1,0 +1,16 @@
+{
+  "name": "@refmdio/comments-plugin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && esbuild src/index.ts --bundle --format=esm --platform=browser --target=es2020 --outfile=dist/index.mjs"
+  },
+  "dependencies": {
+    "@refmdio/plugin-sdk": "^0.1.10"
+  },
+  "devDependencies": {
+    "esbuild": "^0.21.5",
+    "typescript": "^5.9.2"
+  }
+}

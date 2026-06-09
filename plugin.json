@@ -1,0 +1,20 @@
+{
+  "id": "comments",
+  "name": "Comments",
+  "version": "0.1.0",
+  "author": "RefMD Team",
+  "repository": "https://github.com/refmdio/comments-plugin",
+  "abi": "refmd-plugin/v1",
+  "mounts": [],
+  "frontend": { "entry": "index.mjs", "mode": "esm" },
+  "backend": { "wasm": "backend/plugin.wasm" },
+  "permissions": ["doc.read", "doc.write"],
+  "commands": [
+    "comments.ping",
+    "comments.create_thread",
+    "comments.update_thread",
+    "comments.add_reply",
+    "comments.save_settings"
+  ],
+  "ui": {}
+}
