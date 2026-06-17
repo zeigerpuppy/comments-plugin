@@ -422,12 +422,15 @@ export const STYLE = `
 }
 
 .comments-glyph,
-.comments-glyph-resolved {
+.comments-glyph-resolved,
+.comments-glyph-unlinked {
   position: relative;
+  cursor: pointer;
 }
 
 .comments-glyph::before,
-.comments-glyph-resolved::before {
+.comments-glyph-resolved::before,
+.comments-glyph-unlinked::before {
   content: "";
   display: block;
   width: 8px;
@@ -439,8 +442,16 @@ export const STYLE = `
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
 }
 
+.comments-glyph:hover::before {
+  transform: scale(1.1);
+}
+
 .comments-glyph-resolved::before {
   background: #94a3b8;
+}
+
+.comments-glyph-unlinked::before {
+  background: #f97316;
 }
 
 /* Preview pane markers - using data attributes and pseudo-elements */
@@ -476,20 +487,13 @@ export const STYLE = `
   padding-left: 20px;
 }
 
-/* Decoration link styles */
-.comments-decoration-link {
-  color: #2563eb;
-  text-decoration: underline;
+/* Clickable comment indicator in editor */
+.comments-decoration {
+  position: relative;
   cursor: pointer;
-  font-weight: 500;
 }
 
-.comments-decoration-link:hover {
-  color: #1d4ed8;
-  text-decoration: none;
-}
-
-.comments-decoration-link:active {
-  color: #1e40af;
+.comments-decoration-active {
+  cursor: pointer;
 }
 `

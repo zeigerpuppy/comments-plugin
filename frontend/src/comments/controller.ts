@@ -67,7 +67,6 @@ export class CommentsController {
   private disposers: Array<() => void> = []
   private decorationDisposer: (() => void) | null = null
   private hiddenRangeDisposer: (() => void) | null = null
-  private decorationLinkHandler: ((e: Event) => void) | null = null
 
   constructor(private readonly ctx: DocumentEditorContext) {}
 
@@ -117,26 +116,68 @@ export class CommentsController {
       this.render()
     }))
 
-    // Add click handler for decoration links
-    this.setupDecorationLinkHandler()
+    // Add click handler for comment decorations
+    this.setupDecorationClickHandler()
   }
 
-  private setupDecorationLinkHandler() {
-    // Listen for clicks on decoration links in hover tooltips
-    // The tooltip is rendered by the editor, so we need to capture clicks globally
-    this.decorationLinkHandler = (e: Event) => {
-      const link = (e.target as HTMLElement).closest('.comments-decoration-link')
-      if (!link) return
-
-      const tid = link.getAttribute('data-tid')
-      if (tid) {
-        e.preventDefault()
-        e.stopPropagation()
-        this.setActiveThread(tid)
+  private setupDecorationClickHandler() {
+    // Use event delegation on the document to catch clicks on comment decorations and glyph margin dots
+    const clickHandler = (e: Event) => {
+      const target = e.target as HTMLElement
+      
+      // Check if click is on a glyph margin dot (gutter marker)
+      const glyph = target.closest('.comments-glyph, .comments-glyph-resolved, .comments-glyph-unlinked') as HTMLElement | null
+      if (glyph) {
+        console.log('[comments] glyph clicked', glyph.className, glyph.id)
+        const tid = this.findThreadIdFromElement(glyph)
+        console.log('[comments] found thread ID:', tid)
+        if (tid) {
+          e.preventDefault()
+          e.stopPropagation()
+          this.setActiveThread(tid)
+          return
+        }
+      }
+      
+      // Check if click is on a text decoration
+      const decoration = target.closest('.comments-decoration') as HTMLElement | null
+      if (decoration) {
+        console.log('[comments] decoration clicked', decoration.className, decoration.id)
+        const tid = this.findThreadIdFromElement(decoration)
+        console.log('[comments] found thread ID:', tid)
+        if (tid) {
+          e.preventDefault()
+          e.stopPropagation()
+          this.setActiveThread(tid)
+        }
       }
     }
 
-    document.addEventListener('click', this.decorationLinkHandler)
+    // Attach to the document with capture phase to catch clicks before they're consumed
+    document.addEventListener('click', clickHandler, true)
+
+    // Store handler for cleanup
+    this.disposers.push(() => {
+      document.removeEventListener('click', clickHandler, true)
+    })
+  }
+
+  private findThreadIdFromElement(el: HTMLElement): string | null {
+    // Try to find thread ID from the element's id attribute (set by editor decoration id)
+    if (el.id) {
+      return el.id
+    }
+    
+    // Fallback: try to find thread ID from class name
+    const classes = el.className.split(' ')
+    for (const cls of classes) {
+      if (cls.startsWith('comments-decoration-') && cls !== 'comments-decoration' && 
+          cls !== 'comments-decoration-active' && cls !== 'comments-decoration-resolved' &&
+          cls !== 'comments-decoration-missing') {
+        return cls.replace('comments-decoration-', '')
+      }
+    }
+    return null
   }
 
   dispose() {
@@ -152,12 +193,6 @@ export class CommentsController {
     this.panelRegistration = null
     this.panel?.dispose()
     this.panel = null
-
-    // Remove decoration link handler
-    if (this.decorationLinkHandler) {
-      document.removeEventListener('click', this.decorationLinkHandler)
-      this.decorationLinkHandler = null
-    }
   }
 
   getState(): ControllerState {
@@ -388,7 +423,6 @@ export class CommentsController {
       }
       
       const active = highlightedThreadId === thread.data.tid
-      const shouldHighlight = this.alwaysHighlight || active
       items.push({
         id: thread.data.tid,
         range,
@@ -400,10 +434,8 @@ export class CommentsController {
         ].filter(Boolean).join(' '),
         glyphMarginClassName: thread.data.resolved
           ? 'comments-glyph-resolved'
-          : 'comments-glyph',
-        hoverMessage: thread.data.resolved 
-          ? '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>' 
-          : '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>',
+          : (!anchor.anchored ? 'comments-glyph-unlinked' : 'comments-glyph'),
+        hoverMessage: thread.data.resolved ? 'Resolved comment thread' : 'Comment thread',
       })
       return items
     })
