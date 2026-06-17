@@ -134,6 +134,12 @@ export class CommentsController {
       const tid = this.decorationByLine.get(lineNumber)
       console.log('[comments] found thread ID:', tid)
       if (tid) {
+        // Open the Comments pane if it's not already active
+        if (!this.paneActive) {
+          console.log('[comments] pane not active, opening comments pane')
+          // Use the panel registration to open the pane (using type assertion since SDK types are outdated)
+          ;(this.panelRegistration as any)?.open()
+        }
         this.setActiveThread(tid)
       } else {
         console.log('[comments] no thread found for line', lineNumber)

@@ -424,6 +424,9 @@ export const STYLE = `
 .comments-glyph,
 .comments-glyph-resolved {
   position: relative;
+  width: 16px;
+  height: 22px;
+  cursor: pointer;
 }
 
 .comments-glyph::before,
