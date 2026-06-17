@@ -401,22 +401,24 @@ export const STYLE = `
 
 
 .comments-decoration {
-  background: color-mix(in srgb, #facc15 32%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, #ca8a04 70%, transparent);
+  background: color-mix(in srgb, #facc15 28%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, #eab308 85%, transparent);
 }
 
 .comments-decoration-active {
-  background: color-mix(in srgb, #38bdf8 34%, transparent);
+  background: color-mix(in srgb, #38bdf8 42%, transparent);
   border-bottom-color: #0284c7;
+  border-bottom-width: 3px;
 }
 
 .comments-decoration-resolved {
-  background: color-mix(in srgb, #94a3b8 22%, transparent);
-  border-bottom-color: #64748b;
+  background: color-mix(in srgb, #94a3b8 18%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, #64748b 75%, transparent);
 }
 
 .comments-decoration-missing {
-  background: color-mix(in srgb, #f97316 24%, transparent);
+  background: color-mix(in srgb, #f97316 28%, transparent);
+  border-bottom: 2px dotted color-mix(in srgb, #ea580c 80%, transparent);
 }
 
 .comments-glyph,
@@ -428,12 +430,13 @@ export const STYLE = `
 .comments-glyph-resolved::before {
   content: "";
   display: block;
-  width: 7px;
-  height: 7px;
-  margin-left: 4px;
-  margin-top: 5px;
+  width: 8px;
+  height: 8px;
+  margin-left: 3px;
+  margin-top: 4px;
   border-radius: 999px;
   background: #eab308;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
 }
 
 .comments-glyph-resolved::before {

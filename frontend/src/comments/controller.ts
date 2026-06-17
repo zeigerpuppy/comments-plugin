@@ -351,14 +351,12 @@ export class CommentsController {
       items.push({
         id: thread.data.tid,
         range,
-        className: shouldHighlight
-          ? [
-              'comments-decoration',
-              active ? 'comments-decoration-active' : '',
-              thread.data.resolved ? 'comments-decoration-resolved' : '',
-              !anchor.anchored ? 'comments-decoration-missing' : '',
-            ].filter(Boolean).join(' ')
-          : undefined,
+        className: [
+          'comments-decoration',
+          active ? 'comments-decoration-active' : '',
+          thread.data.resolved ? 'comments-decoration-resolved' : '',
+          !anchor.anchored ? 'comments-decoration-missing' : '',
+        ].filter(Boolean).join(' '),
         glyphMarginClassName: thread.data.resolved
           ? 'comments-glyph-resolved'
           : 'comments-glyph',
