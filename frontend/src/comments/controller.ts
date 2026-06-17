@@ -68,6 +68,8 @@ export class CommentsController {
   private decorationDisposer: (() => void) | null = null
   private hiddenRangeDisposer: (() => void) | null = null
   private decorationLinkHandler: ((e: Event) => void) | null = null
+  private glyphClickHandler: (() => void) | null = null
+  private decorationByLine: Map<number, string> = new Map()
 
   constructor(private readonly ctx: DocumentEditorContext) {}
 
@@ -119,6 +121,24 @@ export class CommentsController {
 
     // Add click handler for decoration links
     this.setupDecorationLinkHandler()
+    
+    // Add click handler for glyph margin
+    this.setupGlyphClickHandler()
+  }
+
+  private setupGlyphClickHandler() {
+    this.glyphClickHandler = this.ctx.editor.onGlyphClick((lineNumber, _className) => {
+      console.log('[comments] glyph clicked on line', lineNumber)
+      console.log('[comments] decorationByLine size:', this.decorationByLine.size)
+      console.log('[comments] decorationByLine entries:', Array.from(this.decorationByLine.entries()))
+      const tid = this.decorationByLine.get(lineNumber)
+      console.log('[comments] found thread ID:', tid)
+      if (tid) {
+        this.setActiveThread(tid)
+      } else {
+        console.log('[comments] no thread found for line', lineNumber)
+      }
+    })
   }
 
   private setupDecorationLinkHandler() {
@@ -158,6 +178,10 @@ export class CommentsController {
       document.removeEventListener('click', this.decorationLinkHandler)
       this.decorationLinkHandler = null
     }
+    
+    // Remove glyph click handler
+    this.glyphClickHandler?.()
+    this.glyphClickHandler = null
   }
 
   getState(): ControllerState {
@@ -365,6 +389,8 @@ export class CommentsController {
   syncDecorations() {
     this.decorationDisposer?.()
     this.hiddenRangeDisposer?.()
+    this.decorationByLine.clear()
+    
     const visible = this.filteredThreads()
     const highlightedThreadId = this.paneActive ? this.activeThreadId : null
     const hiddenRanges = this.threads
@@ -376,7 +402,7 @@ export class CommentsController {
       const items: EditorDecoration[] = []
       let range = anchor.targetRange
       if (!range) return items
-      
+
       // Expand zero-width ranges (single-point anchors) to include the character at that position
       if (range.startLineNumber === range.endLineNumber && range.startColumn === range.endColumn) {
         range = {
@@ -386,7 +412,11 @@ export class CommentsController {
           endColumn: range.startColumn + 1,
         }
       }
-      
+
+      // Track decoration by line number for glyph click handling
+      this.decorationByLine.set(range.startLineNumber, thread.data.tid)
+      console.log('[comments] tracked decoration for line', range.startLineNumber, 'thread', thread.data.tid)
+
       const active = highlightedThreadId === thread.data.tid
       const shouldHighlight = this.alwaysHighlight || active
       items.push({
@@ -401,8 +431,8 @@ export class CommentsController {
         glyphMarginClassName: thread.data.resolved
           ? 'comments-glyph-resolved'
           : 'comments-glyph',
-        hoverMessage: thread.data.resolved 
-          ? '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>' 
+        hoverMessage: thread.data.resolved
+          ? '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>'
           : '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>',
       })
       return items
@@ -412,7 +442,7 @@ export class CommentsController {
       uniqueRanges(hiddenRanges).map((range) => ({ range })),
     )
     this.decorationDisposer = this.ctx.editor.setDecorations('comments', decorations)
-    
+
     // Sync preview markers
     const threadInfos = this.threads.map((thread) => ({
       tid: thread.data.tid,
