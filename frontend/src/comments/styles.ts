@@ -449,6 +449,7 @@ export const STYLE = `
 /* Preview pane markers - using data attributes and pseudo-elements */
 .markdown-preview[data-has-comment-markers] [data-comment-line] {
   position: relative;
+  cursor: pointer;
 }
 
 .markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="active"]::before {
@@ -462,16 +463,28 @@ export const STYLE = `
   border-radius: 999px;
   background: #eab308;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
-  pointer-events: none;
+  pointer-events: auto;
   z-index: 10;
+}
+
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="active"]:hover::before {
+  opacity: 0.8;
 }
 
 .markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="resolved"]::before {
   background: #94a3b8;
 }
 
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="resolved"]:hover::before {
+  opacity: 0.8;
+}
+
 .markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="unlinked"]::before {
   background: #f97316;
+}
+
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="unlinked"]:hover::before {
+  opacity: 0.8;
 }
 
 /* Add left padding to accommodate markers */

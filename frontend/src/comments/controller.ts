@@ -454,7 +454,7 @@ export class CommentsController {
       tid: thread.data.tid,
       resolved: thread.data.resolved,
     }))
-    syncPreviewMarkers(this.ctx, this.anchors, threadInfos)
+    syncPreviewMarkers(this, this.ctx, this.anchors, threadInfos)
   }
 
   private async patchThread(thread: CommentThreadRecord, patch: Partial<CommentThreadData>) {
