@@ -5,6 +5,7 @@ import {
   createAnchorSnapshot,
   resolveAnchor,
 } from './anchors'
+import { syncPreviewMarkers, cleanupPreviewMarkers } from './preview-markers'
 import type {
   CommentItem,
   CommentThreadData,
@@ -66,6 +67,7 @@ export class CommentsController {
   private disposers: Array<() => void> = []
   private decorationDisposer: (() => void) | null = null
   private hiddenRangeDisposer: (() => void) | null = null
+  private decorationLinkHandler: ((e: Event) => void) | null = null
 
   constructor(private readonly ctx: DocumentEditorContext) {}
 
@@ -114,6 +116,27 @@ export class CommentsController {
       this.syncDecorations()
       this.render()
     }))
+
+    // Add click handler for decoration links
+    this.setupDecorationLinkHandler()
+  }
+
+  private setupDecorationLinkHandler() {
+    // Listen for clicks on decoration links in hover tooltips
+    // The tooltip is rendered by the editor, so we need to capture clicks globally
+    this.decorationLinkHandler = (e: Event) => {
+      const link = (e.target as HTMLElement).closest('.comments-decoration-link')
+      if (!link) return
+
+      const tid = link.getAttribute('data-tid')
+      if (tid) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.setActiveThread(tid)
+      }
+    }
+
+    document.addEventListener('click', this.decorationLinkHandler)
   }
 
   dispose() {
@@ -121,6 +144,7 @@ export class CommentsController {
     this.decorationDisposer = null
     this.hiddenRangeDisposer?.()
     this.hiddenRangeDisposer = null
+    cleanupPreviewMarkers()
     for (const dispose of this.disposers.splice(0)) {
       try { dispose() } catch {}
     }
@@ -128,6 +152,12 @@ export class CommentsController {
     this.panelRegistration = null
     this.panel?.dispose()
     this.panel = null
+
+    // Remove decoration link handler
+    if (this.decorationLinkHandler) {
+      document.removeEventListener('click', this.decorationLinkHandler)
+      this.decorationLinkHandler = null
+    }
   }
 
   getState(): ControllerState {
@@ -344,8 +374,19 @@ export class CommentsController {
       const anchor = this.anchors[thread.data.tid]
       if (!anchor) return []
       const items: EditorDecoration[] = []
-      const range = anchor.targetRange
+      let range = anchor.targetRange
       if (!range) return items
+      
+      // Expand zero-width ranges (single-point anchors) to include the character at that position
+      if (range.startLineNumber === range.endLineNumber && range.startColumn === range.endColumn) {
+        range = {
+          startLineNumber: range.startLineNumber,
+          startColumn: range.startColumn,
+          endLineNumber: range.endLineNumber,
+          endColumn: range.startColumn + 1,
+        }
+      }
+      
       const active = highlightedThreadId === thread.data.tid
       const shouldHighlight = this.alwaysHighlight || active
       items.push({
@@ -360,7 +401,9 @@ export class CommentsController {
         glyphMarginClassName: thread.data.resolved
           ? 'comments-glyph-resolved'
           : 'comments-glyph',
-        hoverMessage: thread.data.resolved ? 'Resolved comment thread' : 'Comment thread',
+        hoverMessage: thread.data.resolved 
+          ? '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>' 
+          : '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>',
       })
       return items
     })
@@ -369,6 +412,13 @@ export class CommentsController {
       uniqueRanges(hiddenRanges).map((range) => ({ range })),
     )
     this.decorationDisposer = this.ctx.editor.setDecorations('comments', decorations)
+    
+    // Sync preview markers
+    const threadInfos = this.threads.map((thread) => ({
+      tid: thread.data.tid,
+      resolved: thread.data.resolved,
+    }))
+    syncPreviewMarkers(this.ctx, this.anchors, threadInfos)
   }
 
   private async patchThread(thread: CommentThreadRecord, patch: Partial<CommentThreadData>) {

@@ -442,4 +442,54 @@ export const STYLE = `
 .comments-glyph-resolved::before {
   background: #94a3b8;
 }
+
+/* Preview pane markers - using data attributes and pseudo-elements */
+.markdown-preview[data-has-comment-markers] [data-comment-line] {
+  position: relative;
+}
+
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="active"]::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #eab308;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+  z-index: 10;
+}
+
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="resolved"]::before {
+  background: #94a3b8;
+}
+
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="unlinked"]::before {
+  background: #f97316;
+}
+
+/* Add left padding to accommodate markers */
+.markdown-preview[data-has-comment-markers] {
+  padding-left: 20px;
+}
+
+/* Decoration link styles */
+.comments-decoration-link {
+  color: #2563eb;
+  text-decoration: underline;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.comments-decoration-link:hover {
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+.comments-decoration-link:active {
+  color: #1e40af;
+}
 `
