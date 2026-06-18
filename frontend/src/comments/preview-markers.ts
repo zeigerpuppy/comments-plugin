@@ -8,30 +8,34 @@ let controllerRef: CommentsController | null = null
 /**
  * Sync preview markers with comment anchor positions.
  * For preview pane, we inject data attributes that CSS can use to show markers.
+ * @param skipClear - If true, keep existing markers visible (used during debounce)
  */
 export function syncPreviewMarkers(
   controller: CommentsController,
   ctx: DocumentEditorContext,
   anchors: Record<string, ResolvedAnchor>,
   threads: Array<{ tid: string; resolved: boolean }>,
+  skipClear: boolean = false,
 ) {
   // Store controller reference for click handler
   controllerRef = controller
-  
+
   const container = document.querySelector('.markdown-preview') as HTMLElement | null
   if (!container) {
     console.log('[comments] preview container not found')
     return
   }
 
-  // Clear existing marker attributes
-  const markedElements = container.querySelectorAll('[data-comment-line]')
-  markedElements.forEach((el) => {
-    el.removeAttribute('data-comment-line')
-    el.removeAttribute('data-comment-tid')
-    el.removeAttribute('data-comment-type')
-  })
-  container.removeAttribute('data-has-comment-markers')
+  // Only clear existing markers if not skipping clear
+  if (!skipClear) {
+    const markedElements = container.querySelectorAll('[data-comment-line]')
+    markedElements.forEach((el) => {
+      el.removeAttribute('data-comment-line')
+      el.removeAttribute('data-comment-tid')
+      el.removeAttribute('data-comment-type')
+    })
+    container.removeAttribute('data-has-comment-markers')
+  }
 
   // Collect all anchor lines
   const anchorLines = new Map<number, Array<{ tid: string; resolved: boolean; anchored: boolean }>>()
@@ -53,10 +57,36 @@ export function syncPreviewMarkers(
 
   if (anchorLines.size === 0) {
     console.log('[comments] no anchor lines to mark')
+    // If no anchors and not skipping clear, remove all markers
+    if (!skipClear) {
+      const markedElements = container.querySelectorAll('[data-comment-line]')
+      markedElements.forEach((el) => {
+        el.removeAttribute('data-comment-line')
+        el.removeAttribute('data-comment-tids')
+        el.removeAttribute('data-comment-type')
+        el.removeAttribute('data-comment-count')
+      })
+      container.removeAttribute('data-has-comment-markers')
+    }
     return
   }
 
   console.log('[comments] marking preview lines:', Array.from(anchorLines.keys()))
+
+  // If skipping clear, remove stale markers (lines that no longer have comments)
+  if (skipClear) {
+    const markedElements = container.querySelectorAll('[data-comment-line]')
+    markedElements.forEach((el) => {
+      const line = parseInt(el.getAttribute('data-comment-line') || '0', 10)
+      if (!anchorLines.has(line)) {
+        // This line no longer has comments, remove the marker
+        el.removeAttribute('data-comment-line')
+        el.removeAttribute('data-comment-tids')
+        el.removeAttribute('data-comment-type')
+        el.removeAttribute('data-comment-count')
+      }
+    })
+  }
 
   // Add data attributes to elements with matching data-sourcepos
   for (const [line, threadInfos] of anchorLines.entries()) {
@@ -75,23 +105,23 @@ export function syncPreviewMarkers(
       if (!match || parseInt(match[1], 10) !== line) continue
 
       // Add data attribute for CSS to style
-      const firstThread = threadInfos[0]
-      let markerType = 'active'
-      if (firstThread?.resolved) {
-        markerType = 'resolved'
-      } else if (firstThread && !firstThread.anchored) {
+      el.setAttribute('data-comment-line', String(line))
+      el.setAttribute('data-comment-tids', threadInfos.map(t => t.tid).join(','))
+      el.setAttribute('data-comment-count', String(threadInfos.length))
+      
+      // Determine marker type based on threads (prioritize active > unlinked > resolved)
+      let markerType = 'resolved'
+      if (threadInfos.some(t => !t.resolved && t.anchored)) {
+        markerType = 'active'
+      } else if (threadInfos.some(t => !t.anchored)) {
         markerType = 'unlinked'
       }
-
-      el.setAttribute('data-comment-line', String(line))
       el.setAttribute('data-comment-type', markerType)
-      // Store thread ID for click handler
-      if (firstThread) {
-        el.setAttribute('data-comment-tid', firstThread.tid)
-      }
+      
+      // Set cursor and store thread count for UI
       ;(el as HTMLElement).style.cursor = 'pointer'
-      console.log(`[comments] marked element for line ${line} with type ${markerType}`)
-      break // Only mark one element per line
+      console.log(`[comments] marked element for line ${line} with ${threadInfos.length} comment(s), type ${markerType}`)
+      break // Only mark one element per line (but it now contains all thread info)
     }
   }
 
@@ -115,10 +145,13 @@ function installPreviewClickHandler(ctx: DocumentEditorContext) {
     return
   }
 
+  // Track which thread is currently active for each line
+  const lineThreadIndex = new Map<number, number>()
+
   console.log('[comments] installing preview click handler')
   container.addEventListener('click', (e) => {
     const target = e.target as HTMLElement
-    const markerEl = target.closest('[data-comment-tid]') as HTMLElement | null
+    const markerEl = target.closest('[data-comment-tids]') as HTMLElement | null
     console.log('[comments] click target:', target.tagName, 'markerEl:', markerEl)
     if (!markerEl) return
 
@@ -127,42 +160,39 @@ function installPreviewClickHandler(ctx: DocumentEditorContext) {
     const clickX = e.clientX - rect.left
     const markerWidth = 20 // Approximate width of the marker area
     console.log('[comments] clickX:', clickX, 'markerWidth:', markerWidth)
-    
-    // Only trigger if click is on the marker (left side) or if the markerEl has the data-comment-tid
-    // For now, we'll check if the click is within the marker area (left 20px)
+
+    // Only trigger if click is on the marker (left side)
     if (clickX > markerWidth) {
       console.log('[comments] click not on marker area, ignoring')
       return
     }
 
-    const tid = markerEl.getAttribute('data-comment-tid')
-    console.log('[comments] preview marker clicked, thread ID:', tid)
-    if (tid) {
-      // Open the Comments pane if it's not already active
-      console.log('[comments] controllerRef:', controllerRef)
-      console.log('[comments] paneActive:', controllerRef ? controllerRef['paneActive'] : 'no controller')
-      if (controllerRef && !controllerRef['paneActive']) {
-        console.log('[comments] trying to open comments pane')
-        const panes: any = ctx.documentPanes
-        console.log('[comments] documentPanes:', panes)
-        const paneRegistrations: any = panes.paneRegistrations
-        console.log('[comments] paneRegistrations:', paneRegistrations)
-        const commentsPane: any = paneRegistrations?.get?.('comments')
-        console.log('[comments] comments pane registration:', commentsPane)
-        if (commentsPane && typeof commentsPane.open === 'function') {
-          console.log('[comments] calling open() on comments pane')
-          commentsPane.open()
-        } else {
-          console.log('[comments] comments pane registration not found or open() not available')
-        }
-      }
-      // Set the active thread using the controller
-      if (controllerRef) {
-        console.log('[comments] calling setActiveThread:', tid)
-        controllerRef.setActiveThread(tid)
-      } else {
-        console.log('[comments] no controllerRef to set active thread')
-      }
+    const line = parseInt(markerEl.getAttribute('data-comment-line') || '0', 10)
+    const tids = (markerEl.getAttribute('data-comment-tids') || '').split(',').filter(Boolean)
+    const count = parseInt(markerEl.getAttribute('data-comment-count') || '1', 10)
+    
+    console.log('[comments] preview marker clicked, line:', line, 'tids:', tids, 'count:', count)
+    
+    if (tids.length === 0) return
+
+    // Get current index for this line
+    let currentIndex = lineThreadIndex.get(line) || 0
+    
+    // If clicking the same line again, cycle to next thread
+    if (tids.length > 1) {
+      currentIndex = (currentIndex + 1) % tids.length
+      lineThreadIndex.set(line, currentIndex)
+    }
+    
+    const tid = tids[currentIndex]
+    console.log('[comments] selecting thread:', tid, 'index:', currentIndex, 'of', tids.length)
+    
+    // Set the active thread
+    if (controllerRef) {
+      console.log('[comments] calling setActiveThread:', tid)
+      controllerRef.setActiveThread(tid)
+    } else {
+      console.log('[comments] no controllerRef to set active thread')
     }
   })
 }

@@ -2,6 +2,31 @@
 
 Comments adds editor-attached discussion threads to RefMD Markdown documents. It lets you anchor comments to the current cursor or selection without changing the document source.
 
+## Added Features (by @zeigerpuppy)
+
+> Note that the implementation of these changes involves a few hacks and may even break some other plugin features.
+> The aim currently was to get overall commenting features working
+> The main difficulties encountered were in working with the preview pane (and expecially the "Preview Only" mode) - as this cannot easily make callbacks to the plugin pane.
+
+### Commenting Plugin
+
+- debounced search inputs
+- added feature to allow selecting of comment thread from editor markers
+
+### Refmd App changes made to support plugin features
+- added a comment preview modal in "Preview Only" mode
+   - this mode now also opens a hidden editor pane
+- added clickable markers for comments in the editor and preview panes
+   - these markers are clickable and will cycle through comments if there is more than one comment per line
+- adjusted glyphMargin width (too wide with comment markers)
+   - see https://github.com/suren-atoyan/monaco-react/discussions/303
+- debounced updates on editing so that markers in preview don't flicker during editing
+- enabled auto-opening of the comment pane when a marker is pressed
+
+## ToDo
+
+- [ ] enable some method for editing comments from the "Preview Only" mode.  It would be sufficient to allow the opening of the Comments plugin sidebar when in this mode, but couldn't get that to work.
+
 ## Features
 
 - Create comment threads from the current cursor or selection

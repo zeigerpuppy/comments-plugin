@@ -12,6 +12,11 @@ export class CommentsPanel {
   render() {
     if (this.disposed) return
     const state = this.controller.getState()
+    
+    // Store focus state before re-rendering
+    const activeElement = document.activeElement as HTMLElement | null
+    const wasSearchFocused = activeElement && this.container.contains(activeElement)
+    
     this.container.replaceChildren()
     this.container.classList.add('comments-panel')
 
@@ -23,6 +28,14 @@ export class CommentsPanel {
       this.renderThreadList(state.visibleThreads),
     )
     this.container.append(root)
+    
+    // Restore focus to search input if it was focused before
+    if (wasSearchFocused && state.filtersOpen) {
+      const searchInput = this.container.querySelector('.comments-filters input[type="text"]') as HTMLInputElement | null
+      if (searchInput) {
+        searchInput.focus()
+      }
+    }
   }
 
   dispose() {
