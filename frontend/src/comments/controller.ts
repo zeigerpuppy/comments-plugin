@@ -74,15 +74,20 @@ export class CommentsController {
   private syncDecorationsTimer: number | null = null // For debouncing syncDecorations on content changes
   private renderTimer: number | null = null // For debouncing render on search/filter changes
 
-  constructor(private readonly ctx: DocumentEditorContext) {}
+  constructor(private readonly ctx: DocumentEditorContext) {
+    // Expose controller globally so PreviewPane can detect it
+    (window as any).__COMMENTS_CONTROLLER__ = this
+  }
 
   async load() {
+    console.log('[comments] load() method called - plugin is loading')
     this.loading = true
     this.render()
     try {
       await this.loadSettings()
       this.threads = await listThreads(this.ctx)
       this.recomputeAnchors()
+      console.log('[comments] loaded', this.threads.length, 'threads')
     } catch (error) {
       console.error('[comments] failed to load threads', error)
       this.ctx.toast('error', 'Failed to load comments')
@@ -90,6 +95,13 @@ export class CommentsController {
       this.loading = false
       this.syncDecorations()
       this.render()
+      // Ensure preview markers are synced
+      console.log('[comments] syncing preview markers after load')
+      const threadInfos = this.threads.map((thread) => ({
+        tid: thread.data.tid,
+        resolved: thread.data.resolved,
+      }))
+      syncPreviewMarkers(this, this.ctx, this.anchors, threadInfos, false)
     }
   }
 
@@ -220,6 +232,9 @@ export class CommentsController {
   }
 
   dispose() {
+    // Clean up global controller reference
+    (window as any).__COMMENTS_CONTROLLER__ = null
+    
     this.decorationDisposer?.()
     this.decorationDisposer = null
     this.hiddenRangeDisposer?.()
@@ -413,6 +428,14 @@ export class CommentsController {
       this.sortThreads()
       this.syncDecorations()
       this.render()
+      
+      // Dispatch event to notify PreviewPane to re-sync markers
+      try {
+        window.dispatchEvent(new CustomEvent('comments:updated', { detail: { documentId: this.ctx.document.id } }))
+      } catch (e) {
+        console.log('[comments] failed to dispatch comments:updated event', e)
+      }
+      
       this.ctx.toast('success', 'Comment thread created')
     } catch (error) {
       console.error('[comments] create thread failed', error)
@@ -431,6 +454,13 @@ export class CommentsController {
       this.replyOpen = { ...this.replyOpen, [thread.data.tid]: false }
       this.sortThreads()
       this.render()
+      
+      // Dispatch event to notify PreviewPane to re-sync markers
+      try {
+        window.dispatchEvent(new CustomEvent('comments:updated', { detail: { documentId: this.ctx.document.id } }))
+      } catch (e) {
+        console.log('[comments] failed to dispatch comments:updated event', e)
+      }
     } catch (error) {
       console.error('[comments] add reply failed', error)
       this.ctx.toast('error', 'Failed to save reply')
@@ -444,6 +474,13 @@ export class CommentsController {
       resolvedAt: nextResolved ? new Date().toISOString() : null,
       resolvedBy: nextResolved ? this.currentUser().id || null : null,
     })
+    
+    // Dispatch event to notify PreviewPane to re-sync markers
+    try {
+      window.dispatchEvent(new CustomEvent('comments:updated', { detail: { documentId: this.ctx.document.id } }))
+    } catch (e) {
+      console.log('[comments] failed to dispatch comments:updated event', e)
+    }
   }
 
   async updateThreadTags(thread: CommentThreadRecord, value: string) {

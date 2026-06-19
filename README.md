@@ -6,16 +6,21 @@ Comments adds editor-attached discussion threads to RefMD Markdown documents. It
 
 > Note that the implementation of these changes involves a few hacks and may even break some other plugin features.
 > The aim currently was to get overall commenting features working
-> The main difficulties encountered were in working with the preview pane (and expecially the "Preview Only" mode) - as this cannot easily make callbacks to the plugin pane.
+> The main difficulties encountered were in working with the preview pane (and expecially the "Preview Only" mode) - as the comment plugin pane is not loaded in this view.  This means we're actually using two methods. Would be good to allow a single method.
 
 ### Commenting Plugin
 
 - debounced search inputs
 - added feature to allow selecting of comment thread from editor markers
+- using direct method to populate comments modal in Preview Only mode - `listPluginRecords`
 
 ### Refmd App changes made to support plugin features
+
 - added a comment preview modal in "Preview Only" mode
-   - this mode now also opens a hidden editor pane
+   - this lists comments
+- added comment markers in Preview Only mode
+   - there were some timing issues, requiring a reload to add the elements to the DOM after the page loads
+   - markers are clickable to show comments on that line.
 - added clickable markers for comments in the editor and preview panes
    - these markers are clickable and will cycle through comments if there is more than one comment per line
 - adjusted glyphMargin width (too wide with comment markers)
@@ -26,6 +31,10 @@ Comments adds editor-attached discussion threads to RefMD Markdown documents. It
 ## ToDo
 
 - [ ] enable some method for editing comments from the "Preview Only" mode.  It would be sufficient to allow the opening of the Comments plugin sidebar when in this mode, but couldn't get that to work.
+- [ ] if RefMD is loaded in "Preview Only" mode, then the comments markers are not shown.  It does show comments if the split view is loaded first
+- [ ] allow sharing of comments for non-logged in users (not working for single document share)
+- [ ] clean up debugging output
+- [ ] check if multi-user comments trigger updates in comment markers - particularly in preview views (we have added a listener for `comments:updated`)
 
 ## Features
 
