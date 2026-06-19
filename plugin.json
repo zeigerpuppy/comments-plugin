@@ -1,7 +1,7 @@
 {
   "id": "comments",
   "name": "Comments",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "author": "RefMD Team",
   "repository": "https://github.com/refmdio/comments-plugin",
   "abi": "refmd-plugin/v1",

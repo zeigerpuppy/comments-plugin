@@ -422,41 +422,68 @@ export const STYLE = `
 }
 
 .comments-glyph,
-.comments-glyph-resolved,
-.comments-glyph-unlinked {
+.comments-glyph-resolved {
   position: relative;
+  width: 12px;
+  height: 22px;
   cursor: pointer;
 }
 
 .comments-glyph::before,
-.comments-glyph-resolved::before,
-.comments-glyph-unlinked::before {
+.comments-glyph-resolved::before {
   content: "";
   display: block;
   width: 8px;
   height: 8px;
-  margin-left: 3px;
+  margin-left: 2px;
   margin-top: 4px;
   border-radius: 999px;
   background: #eab308;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
 }
 
-.comments-glyph:hover::before {
-  transform: scale(1.1);
-}
-
 .comments-glyph-resolved::before {
   background: #94a3b8;
 }
 
-.comments-glyph-unlinked::before {
-  background: #f97316;
+/* Multiple comment dots on the same line */
+.comments-glyph-multi-dot::before {
+  background: #f59e0b; /* Slightly darker amber for secondary dots */
+}
+
+.comments-glyph-multi-dot.comments-glyph-resolved::before {
+  background: #64748b; /* Darker gray for resolved secondary dots */
+}
+
+/* First dot on multi-comment lines keeps the original color */
+.comments-glyph-multi-dot:first-of-type::before,
+.comments-glyph:not(.comments-glyph-multi-dot)::before {
+  background: #eab308;
+}
+
+/* Count badge for multiple comments on the same line (optional, can be used on first glyph) */
+.comments-glyph-count {
+  position: absolute;
+  right: -6px;
+  top: -4px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 2px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 12px;
+  text-align: center;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+  z-index: 10;
 }
 
 /* Preview pane markers - using data attributes and pseudo-elements */
 .markdown-preview[data-has-comment-markers] [data-comment-line] {
   position: relative;
+  cursor: pointer;
 }
 
 .markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="active"]::before {
@@ -470,16 +497,28 @@ export const STYLE = `
   border-radius: 999px;
   background: #eab308;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
-  pointer-events: none;
+  pointer-events: auto;
   z-index: 10;
+}
+
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="active"]:hover::before {
+  opacity: 0.8;
 }
 
 .markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="resolved"]::before {
   background: #94a3b8;
 }
 
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="resolved"]:hover::before {
+  opacity: 0.8;
+}
+
 .markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="unlinked"]::before {
   background: #f97316;
+}
+
+.markdown-preview[data-has-comment-markers] [data-comment-line][data-comment-type="unlinked"]:hover::before {
+  opacity: 0.8;
 }
 
 /* Add left padding to accommodate markers */
@@ -487,13 +526,20 @@ export const STYLE = `
   padding-left: 20px;
 }
 
-/* Clickable comment indicator in editor */
-.comments-decoration {
-  position: relative;
+/* Decoration link styles */
+.comments-decoration-link {
+  color: #2563eb;
+  text-decoration: underline;
   cursor: pointer;
+  font-weight: 500;
 }
 
-.comments-decoration-active {
-  cursor: pointer;
+.comments-decoration-link:hover {
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+.comments-decoration-link:active {
+  color: #1e40af;
 }
 `

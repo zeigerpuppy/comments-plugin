@@ -8,6 +8,11 @@ export type EditorRange = DocumentEditorRange
 
 export type EditorSelection = DocumentEditorSelection
 
+// Extend the editor API to include onGlyphClick
+export type ExtendedEditorApi = {
+  onGlyphClick(callback: (lineNumber: number, className: string) => void): () => void
+}
+
 export type CommentItem = {
   cid: string
   body: string
@@ -58,4 +63,6 @@ export type ResolvedAnchor = {
   order: number
 }
 
-export type DocumentEditorContext = DocumentEditorActivationContext
+export type DocumentEditorContext = DocumentEditorActivationContext & {
+  editor: DocumentEditorActivationContext['editor'] & ExtendedEditorApi
+}

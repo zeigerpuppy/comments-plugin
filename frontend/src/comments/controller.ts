@@ -67,16 +67,27 @@ export class CommentsController {
   private disposers: Array<() => void> = []
   private decorationDisposer: (() => void) | null = null
   private hiddenRangeDisposer: (() => void) | null = null
+  private decorationLinkHandler: ((e: Event) => void) | null = null
+  private glyphClickHandler: (() => void) | null = null
+  private decorationByLine: Map<number, string[]> = new Map()
+  private glyphClickIndex: Map<number, number> = new Map() // Track current thread index for each line
+  private syncDecorationsTimer: number | null = null // For debouncing syncDecorations on content changes
+  private renderTimer: number | null = null // For debouncing render on search/filter changes
 
-  constructor(private readonly ctx: DocumentEditorContext) {}
+  constructor(private readonly ctx: DocumentEditorContext) {
+    // Expose controller globally so PreviewPane can detect it
+    (window as any).__COMMENTS_CONTROLLER__ = this
+  }
 
   async load() {
+    console.log('[comments] load() method called - plugin is loading')
     this.loading = true
     this.render()
     try {
       await this.loadSettings()
       this.threads = await listThreads(this.ctx)
       this.recomputeAnchors()
+      console.log('[comments] loaded', this.threads.length, 'threads')
     } catch (error) {
       console.error('[comments] failed to load threads', error)
       this.ctx.toast('error', 'Failed to load comments')
@@ -84,6 +95,13 @@ export class CommentsController {
       this.loading = false
       this.syncDecorations()
       this.render()
+      // Ensure preview markers are synced
+      console.log('[comments] syncing preview markers after load')
+      const threadInfos = this.threads.map((thread) => ({
+        tid: thread.data.tid,
+        resolved: thread.data.resolved,
+      }))
+      syncPreviewMarkers(this, this.ctx, this.anchors, threadInfos, false)
     }
   }
 
@@ -110,82 +128,123 @@ export class CommentsController {
       this.render()
     }))
     this.disposers.push(this.ctx.document.onContentChange(() => {
+      console.log('[comments] content change detected')
+      // Recompute anchors immediately so we have correct line numbers
       this.recomputeAnchors()
       this.sortThreads()
-      this.syncDecorations()
-      this.render()
+      
+      // Don't re-apply preview markers during editing to avoid flickering
+      // They will be re-applied after the debounce period
+      
+      // Debounce the full decoration sync (includes preview markers)
+      if (this.syncDecorationsTimer) {
+        clearTimeout(this.syncDecorationsTimer)
+        console.log('[comments] cleared previous debounce timer')
+      }
+      this.syncDecorationsTimer = setTimeout(() => {
+        console.log('[comments] debounce timer fired, syncing decorations')
+        this.syncDecorations(false)
+        this.render()
+        this.syncDecorationsTimer = null
+      }, 300) as unknown as number // 300ms debounce
     }))
 
-    // Add click handler for comment decorations
-    this.setupDecorationClickHandler()
+    // Add click handler for decoration links
+    this.setupDecorationLinkHandler()
+    
+    // Add click handler for glyph margin
+    this.setupGlyphClickHandler()
   }
 
-  private setupDecorationClickHandler() {
-    // Use event delegation on the document to catch clicks on comment decorations and glyph margin dots
-    const clickHandler = (e: Event) => {
-      const target = e.target as HTMLElement
-      
-      // Check if click is on a glyph margin dot (gutter marker)
-      const glyph = target.closest('.comments-glyph, .comments-glyph-resolved, .comments-glyph-unlinked') as HTMLElement | null
-      if (glyph) {
-        console.log('[comments] glyph clicked', glyph.className, glyph.id)
-        const tid = this.findThreadIdFromElement(glyph)
-        console.log('[comments] found thread ID:', tid)
-        if (tid) {
-          e.preventDefault()
-          e.stopPropagation()
-          this.setActiveThread(tid)
+  private setupGlyphClickHandler() {
+    this.glyphClickHandler = this.ctx.editor.onGlyphClick((lineNumber, _className) => {
+      console.log('[comments] glyph clicked on line', lineNumber)
+      console.log('[comments] decorationByLine size:', this.decorationByLine.size)
+      const tids = this.decorationByLine.get(lineNumber) || []
+      console.log('[comments] thread IDs for line:', tids)
+
+      if (tids.length === 0) {
+        console.log('[comments] no threads found for line', lineNumber)
+        return
+      }
+
+      // Get current index for this line
+      let currentIndex = this.glyphClickIndex.get(lineNumber) || 0
+
+      // Check if the currently active thread is on this line
+      const activeTid = this.activeThreadId
+      const activeIndex = activeTid ? tids.indexOf(activeTid) : -1
+
+      if (activeIndex >= 0 && activeIndex === currentIndex) {
+        // If clicking the same thread again, cycle to next
+        const nextIndex = (currentIndex + 1) % tids.length
+        this.glyphClickIndex.set(lineNumber, nextIndex)
+        console.log('[comments] cycling to next thread index:', nextIndex, 'of', tids.length)
+        
+        // If we've cycled back to the start, deselect
+        if (nextIndex === 0 && tids.length > 1) {
+          console.log('[comments] cycled through all threads, deselecting')
+          this.activeThreadId = null
+          this.syncDecorations()
+          this.render()
           return
         }
+        currentIndex = nextIndex
+      } else if (activeIndex >= 0) {
+        // If a different thread on this line is active, jump to it
+        currentIndex = activeIndex
+        console.log('[comments] jumping to active thread index:', currentIndex)
+      } else {
+        // No active thread on this line, start from first
+        currentIndex = 0
+        console.log('[comments] starting from first thread index:', currentIndex)
       }
-      
-      // Check if click is on a text decoration
-      const decoration = target.closest('.comments-decoration') as HTMLElement | null
-      if (decoration) {
-        console.log('[comments] decoration clicked', decoration.className, decoration.id)
-        const tid = this.findThreadIdFromElement(decoration)
-        console.log('[comments] found thread ID:', tid)
-        if (tid) {
-          e.preventDefault()
-          e.stopPropagation()
-          this.setActiveThread(tid)
-        }
+
+      const tid = tids[currentIndex]
+      console.log('[comments] selected thread:', tid)
+
+      // Open the Comments pane if it's not already active
+      if (!this.paneActive) {
+        console.log('[comments] pane not active, opening comments pane')
+        // Use the panel registration to open the pane (using type assertion since SDK types are outdated)
+        ;(this.panelRegistration as any)?.open()
       }
-    }
-
-    // Attach to the document with capture phase to catch clicks before they're consumed
-    document.addEventListener('click', clickHandler, true)
-
-    // Store handler for cleanup
-    this.disposers.push(() => {
-      document.removeEventListener('click', clickHandler, true)
+      this.setActiveThread(tid)
     })
   }
 
-  private findThreadIdFromElement(el: HTMLElement): string | null {
-    // Try to find thread ID from the element's id attribute (set by editor decoration id)
-    if (el.id) {
-      return el.id
-    }
-    
-    // Fallback: try to find thread ID from class name
-    const classes = el.className.split(' ')
-    for (const cls of classes) {
-      if (cls.startsWith('comments-decoration-') && cls !== 'comments-decoration' && 
-          cls !== 'comments-decoration-active' && cls !== 'comments-decoration-resolved' &&
-          cls !== 'comments-decoration-missing') {
-        return cls.replace('comments-decoration-', '')
+  private setupDecorationLinkHandler() {
+    // Listen for clicks on decoration links in hover tooltips
+    // The tooltip is rendered by the editor, so we need to capture clicks globally
+    this.decorationLinkHandler = (e: Event) => {
+      const link = (e.target as HTMLElement).closest('.comments-decoration-link')
+      if (!link) return
+
+      const tid = link.getAttribute('data-tid')
+      if (tid) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.setActiveThread(tid)
       }
     }
-    return null
+
+    document.addEventListener('click', this.decorationLinkHandler)
   }
 
   dispose() {
+    // Clean up global controller reference
+    (window as any).__COMMENTS_CONTROLLER__ = null
+    
     this.decorationDisposer?.()
     this.decorationDisposer = null
     this.hiddenRangeDisposer?.()
     this.hiddenRangeDisposer = null
     cleanupPreviewMarkers()
+    // Clear debounce timer if pending
+    if (this.syncDecorationsTimer) {
+      clearTimeout(this.syncDecorationsTimer)
+      this.syncDecorationsTimer = null
+    }
     for (const dispose of this.disposers.splice(0)) {
       try { dispose() } catch {}
     }
@@ -193,6 +252,16 @@ export class CommentsController {
     this.panelRegistration = null
     this.panel?.dispose()
     this.panel = null
+
+    // Remove decoration link handler
+    if (this.decorationLinkHandler) {
+      document.removeEventListener('click', this.decorationLinkHandler)
+      this.decorationLinkHandler = null
+    }
+    
+    // Remove glyph click handler
+    this.glyphClickHandler?.()
+    this.glyphClickHandler = null
   }
 
   getState(): ControllerState {
@@ -257,14 +326,28 @@ export class CommentsController {
 
   setSearch(value: string) {
     this.search = value
-    this.syncDecorations()
-    this.render()
+    // Don't render immediately - let the user type without losing focus
+    // Only update the thread list after they stop typing for 1 second
+    if (this.renderTimer) {
+      clearTimeout(this.renderTimer)
+    }
+    this.renderTimer = setTimeout(() => {
+      this.render()
+      this.renderTimer = null
+    }, 1000) as unknown as number
   }
 
   setTagFilter(value: string) {
     this.tagFilter = value
-    this.syncDecorations()
-    this.render()
+    // Don't render immediately - let the user type without losing focus
+    // Only update the thread list after they stop typing for 1 second
+    if (this.renderTimer) {
+      clearTimeout(this.renderTimer)
+    }
+    this.renderTimer = setTimeout(() => {
+      this.render()
+      this.renderTimer = null
+    }, 1000) as unknown as number
   }
 
   setShowResolved(value: boolean) {
@@ -345,6 +428,14 @@ export class CommentsController {
       this.sortThreads()
       this.syncDecorations()
       this.render()
+      
+      // Dispatch event to notify PreviewPane to re-sync markers
+      try {
+        window.dispatchEvent(new CustomEvent('comments:updated', { detail: { documentId: this.ctx.document.id } }))
+      } catch (e) {
+        console.log('[comments] failed to dispatch comments:updated event', e)
+      }
+      
       this.ctx.toast('success', 'Comment thread created')
     } catch (error) {
       console.error('[comments] create thread failed', error)
@@ -363,6 +454,13 @@ export class CommentsController {
       this.replyOpen = { ...this.replyOpen, [thread.data.tid]: false }
       this.sortThreads()
       this.render()
+      
+      // Dispatch event to notify PreviewPane to re-sync markers
+      try {
+        window.dispatchEvent(new CustomEvent('comments:updated', { detail: { documentId: this.ctx.document.id } }))
+      } catch (e) {
+        console.log('[comments] failed to dispatch comments:updated event', e)
+      }
     } catch (error) {
       console.error('[comments] add reply failed', error)
       this.ctx.toast('error', 'Failed to save reply')
@@ -376,6 +474,13 @@ export class CommentsController {
       resolvedAt: nextResolved ? new Date().toISOString() : null,
       resolvedBy: nextResolved ? this.currentUser().id || null : null,
     })
+    
+    // Dispatch event to notify PreviewPane to re-sync markers
+    try {
+      window.dispatchEvent(new CustomEvent('comments:updated', { detail: { documentId: this.ctx.document.id } }))
+    } catch (e) {
+      console.log('[comments] failed to dispatch comments:updated event', e)
+    }
   }
 
   async updateThreadTags(thread: CommentThreadRecord, value: string) {
@@ -397,21 +502,26 @@ export class CommentsController {
     this.ctx.editor.focus()
   }
 
-  syncDecorations() {
+  syncDecorations(skipClear: boolean = false) {
     this.decorationDisposer?.()
     this.hiddenRangeDisposer?.()
+    this.decorationByLine.clear()
+
     const visible = this.filteredThreads()
     const highlightedThreadId = this.paneActive ? this.activeThreadId : null
     const hiddenRanges = this.threads
       .map((thread) => this.anchors[thread.data.tid]?.hiddenRange)
       .filter((range): range is EditorRange => Boolean(range))
+    
+    // First pass: collect all thread IDs for each line and group by line
+    const lineThreadIds = new Map<number, string[]>()
     const decorations = visible.flatMap((thread) => {
       const anchor = this.anchors[thread.data.tid]
       if (!anchor) return []
       const items: EditorDecoration[] = []
       let range = anchor.targetRange
       if (!range) return items
-      
+
       // Expand zero-width ranges (single-point anchors) to include the character at that position
       if (range.startLineNumber === range.endLineNumber && range.startColumn === range.endColumn) {
         range = {
@@ -421,8 +531,22 @@ export class CommentsController {
           endColumn: range.startColumn + 1,
         }
       }
-      
+
+      // Collect thread ID for this line
+      if (!lineThreadIds.has(range.startLineNumber)) {
+        lineThreadIds.set(range.startLineNumber, [])
+      }
+      lineThreadIds.get(range.startLineNumber)!.push(thread.data.tid)
+
       const active = highlightedThreadId === thread.data.tid
+      const shouldHighlight = this.alwaysHighlight || active
+
+      // We'll update the glyph classes after we know the count per line
+      const baseGlyphClass = thread.data.resolved ? 'comments-glyph-resolved' : 'comments-glyph'
+      
+      // Add a unique class for each thread to help with identification
+      const threadSpecificClass = `comments-glyph-${thread.data.tid}`
+
       items.push({
         id: thread.data.tid,
         range,
@@ -431,26 +555,49 @@ export class CommentsController {
           active ? 'comments-decoration-active' : '',
           thread.data.resolved ? 'comments-decoration-resolved' : '',
           !anchor.anchored ? 'comments-decoration-missing' : '',
+          threadSpecificClass,
         ].filter(Boolean).join(' '),
-        glyphMarginClassName: thread.data.resolved
-          ? 'comments-glyph-resolved'
-          : (!anchor.anchored ? 'comments-glyph-unlinked' : 'comments-glyph'),
-        hoverMessage: thread.data.resolved ? 'Resolved comment thread' : 'Comment thread',
+        glyphMarginClassName: baseGlyphClass,
+        hoverMessage: thread.data.resolved
+          ? '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>'
+          : '<a href="#" class="comments-decoration-link" data-tid="' + thread.data.tid + '">Open comment thread</a>',
       })
       return items
     })
+
+    // Second pass: populate decorationByLine map with all thread IDs for each line
+    console.log('[comments] lineThreadIds BEFORE copy to decorationByLine:')
+    lineThreadIds.forEach((tids, line) => {
+      console.log('[comments]   line', line, ':', tids, 'type:', Array.isArray(tids) ? 'array' : typeof tids, 'length:', tids.length)
+    })
+    
+    lineThreadIds.forEach((tids, line) => {
+      console.log('[comments] setting decorationByLine for line', line, 'with array of length:', tids.length, 'value:', tids)
+      this.decorationByLine.set(line, tids)
+      console.log('[comments] decorationByLine.get(', line, ') =', this.decorationByLine.get(line), 'is array:', Array.isArray(this.decorationByLine.get(line)))
+    })
+    
+    // Debug: verify decorationByLine has correct data
+    console.log('[comments] decorationByLine final state:')
+    this.decorationByLine.forEach((tids, line) => {
+      console.log('[comments]   line', line, ':', tids, 'is array:', Array.isArray(tids), 'length:', Array.isArray(tids) ? tids.length : 'N/A')
+    })
+
+    // Use only the original decorations - one per thread, but Monaco will only show one glyph per line
+    const allDecorations = decorations
+
     this.hiddenRangeDisposer = this.ctx.editor.setHiddenRanges(
       'comments:hidden-source',
       uniqueRanges(hiddenRanges).map((range) => ({ range })),
     )
-    this.decorationDisposer = this.ctx.editor.setDecorations('comments', decorations)
-    
+    this.decorationDisposer = this.ctx.editor.setDecorations('comments', allDecorations)
+
     // Sync preview markers
     const threadInfos = this.threads.map((thread) => ({
       tid: thread.data.tid,
       resolved: thread.data.resolved,
     }))
-    syncPreviewMarkers(this.ctx, this.anchors, threadInfos)
+    syncPreviewMarkers(this, this.ctx, this.anchors, threadInfos, skipClear)
   }
 
   private async patchThread(thread: CommentThreadRecord, patch: Partial<CommentThreadData>) {
